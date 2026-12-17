@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from build import CACHE, OUTPUT, REVISION, ROOT, message
+from splits import Scenarios
 
 
 def unpack(name):
@@ -53,6 +54,30 @@ class DatasetTest(unittest.TestCase):
         self.assertEqual(len(turns), 16102)
         self.assertEqual(turns.most_common(1), [("Harry Dresden", 4014)])
         self.assertEqual(scenes.most_common(1), [("Rose Hathaway", 688)])
+
+    def test_scenario_lookup(self):
+        index = Scenarios()
+        prefix = "A pair of travelers arrives at the station"
+        a, b = prefix + " before dawn.", prefix + " at dusk."
+        index.add(a, 2, 17)
+        index.add(b, 3, 25)
+        index.add(b, 3, 37)
+        for label in ["", "Scenario: ", "Current scenario: ", "Currently: "]:
+            self.assertEqual(index.match(f"Background\n{label}{a}\nMore"), [(2, 17)])
+        self.assertEqual(index.match(b), [(3, 25), (3, 37)])
+        with self.assertRaises(ValueError):
+            index.match(prefix + " in the morning.")
+        with self.assertRaises(ValueError):
+            index.match(a + "\n" + b)
+
+    def test_stored_cutoffs(self):
+        info = json.loads((OUTPUT / "splits.json").read_bytes())
+        self.assertEqual(info["revision"], REVISION)
+        files = json.loads((ROOT / "scripts/books.json").read_bytes())
+        self.assertEqual(len(info["cuts"]), len(files))
+        for filename, cut in zip(files, info["cuts"]):
+            book = json.loads((CACHE / filename).read_bytes())
+            self.assertEqual([len(book["plots"]), book["split_plot_index"]], cut)
 
     def test_nonstandard_fields(self):
         self.assertEqual(message({"character":"A", "[Thinking]":"Hello"}), "[Thinking] Hello")

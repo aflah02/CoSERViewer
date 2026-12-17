@@ -71,12 +71,13 @@ export function prepare(data, topics) {
 }
 
 export function selectRows(db, state) {
-  const { book, person, other, minimum, sort } = state
+  const { book, person, other, minimum, sort, split } = state
   const words = norm(state.q || '')
     .split(' ')
     .filter(Boolean)
   const hits = db.rows.filter(
     (r) =>
+      (!split || (split === 'test' ? ['id', 'ood'].includes(r.split) : r.split === split)) &&
       (book == null || book === r.book) &&
       (person == null || r.cast.includes(person)) &&
       (other == null || r.cast.includes(other)) &&

@@ -1,3 +1,4 @@
+import { assignSplits, groups, renderSplits } from './splits.js'
 import { icon as I } from './icons.js'
 import { unpack, prepare, selectRows, rank, number as N, norm, shortTitle } from './corpus.js'
 
@@ -8,7 +9,13 @@ const esc = (s) =>
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
-const nav = { conversations: 'Conversations', characters: 'Characters', books: 'Books', stats: 'Statistics' }
+const nav = {
+  conversations: 'Conversations',
+  characters: 'Characters',
+  books: 'Books',
+  stats: 'Statistics',
+  splits: 'Train vs Test',
+}
 const app = $('#app')
 const count = (n, label) => `${N(n)} ${label}${n === 1 ? '' : 's'}`
 const meta = (ico, text) => `<span class="meta">${I(ico, 16)} ${text}</span>`
@@ -75,6 +82,7 @@ function showPage() {
   state = { q: params.get('q') || '' }
   if (page === 'conversations') {
     Object.assign(state, {
+      split: db.splits && Object.hasOwn(groups, params.get('split')) ? params.get('split') : null,
       person: int('person', db.people.length, 1),
       other: int('other', db.people.length, 1),
       book: int('book', db.books.length),
@@ -91,13 +99,31 @@ function showPage() {
     books: 'Book Library',
     characters: 'Character Directory',
     stats: 'Dataset Statistics',
+    splits: 'Train vs Test',
   }[page]
   $('#heading').textContent = heading
+  $('#summary').hidden = page === 'splits'
+  $('#split-caption').hidden = page !== 'splits'
   document.title = heading + ' · CoSER'
   document.body.classList.remove('focus-mode', 'mobile-read')
   if (page === 'conversations') explorer()
   else if (page === 'stats') statistics()
-  else directoryPage()
+  else if (page === 'splits') {
+    if (db.splits) {
+      state.book = int('book', db.books.length) ?? db.rows[db.splits.test.id[0]].book
+      renderSplits(app, db, esc, state.book, (onSelect) =>
+        openPicker('book', (id) => {
+          state.book = id
+          writeURL()
+          onSelect(id)
+        }),
+      )
+    } else
+      app.innerHTML = hint(
+        'Split details unavailable',
+        '<a class="textbtn" href="">Reload the collection</a>',
+      )
+  } else directoryPage()
   window.scrollTo(0, 0)
 }
 
@@ -126,12 +152,24 @@ function explorer() {
 }
 function filterBar() {
   $('#order option[value=featured]').disabled = !!state.person || state.book != null
-  const filtered = state.minimum || state.other
+  const filtered = state.minimum || state.other || state.split
   $('#filters').innerHTML = `<div class="tools">${search('Search topics, characters, or books…', state.q)}
     ${pickerButton('person', 'All characters', 'user')}${pickerButton('book', 'All books', 'books')}
     <button class="control ${filtered ? 'selected' : ''}" data-do="more" aria-expanded="${!!filtered}">${I('filters')} Filters${filtered ? ' •' : ''}</button></div>
     <div class="more" ${filtered ? '' : 'hidden'}>
     ${state.person ? pickerButton('other', 'Any co-speaker', 'characters') : '<span>Choose a character to filter by a second speaker.</span>'}
+    ${
+      db.splits
+        ? `<label>Dataset split <select id="split-filter">
+      <option value="">All conversations</option>
+      ${Object.entries(groups)
+        .map(
+          ([id, label]) => `<option value="${id}" ${state.split === id ? 'selected' : ''}>${label}</option>`,
+        )
+        .join('')}
+    </select></label>`
+        : ''
+    }
     <label>Minimum turns <input type="number" id="min" min="0" max="10000" value="${state.minimum}"></label>
     </div>`
   $('#query').oninput = (e) => {
@@ -139,6 +177,15 @@ function filterBar() {
     clearTimeout(timer)
     timer = setTimeout(() => refresh(), 120)
   }
+  if (db.splits)
+    $('#split-filter').onchange = (e) => {
+      state.split = e.target.value || null
+      const button = $('[data-do="more"]')
+      const filtered = Boolean(state.minimum || state.other || state.split)
+      button.classList.toggle('selected', filtered)
+      button.lastChild.textContent = filtered ? ' Filters •' : ' Filters'
+      refresh()
+    }
   $('#min').oninput = (e) => {
     state.minimum = Math.min(10000, Math.max(0, Math.floor(+e.target.value)))
     refresh()
@@ -160,9 +207,11 @@ function refresh(selected = null) {
 }
 function scope() {
   const box = $('#scope')
-  box.hidden = !(state.person || state.book != null || state.minimum || state.q)
+  box.hidden = !(state.split || state.person || state.book != null || state.minimum || state.q)
   if (box.hidden) return
   const metrics = []
+  if (state.split)
+    metrics.push(`<a class="textbtn" href="#splits">${groups[state.split]} ${I('external', 14)}</a>`)
   if (state.book == null) metrics.push(count(new Set(hits.map((r) => r.book)).size, 'book'))
   if (!state.person) metrics.push(count(new Set(hits.flatMap((r) => r.cast)).size, 'character'))
   for (const id of [state.person, state.other].filter(Boolean)) {
@@ -223,28 +272,22 @@ function selectAt(n) {
   if (mobile.matches) document.body.classList.add('mobile-read')
   readScene(true, wasList)
 }
-function openPicker(field) {
+function openPicker(field, onSelect) {
   const isBook = field === 'book'
   const title = isBook ? 'Choose a book' : field === 'other' ? 'Choose a co-speaker' : 'Choose a character'
   let options = isBook ? bookList : personList
-  if (field === 'other') {
-    const possible = new Set()
-    for (const r of db.rows)
-      if ((state.book == null || r.book === state.book) && r.cast.includes(state.person)) {
-        for (const id of r.cast) if (id !== state.person) possible.add(id)
-      }
-    options = options.filter((p) => possible.has(p.id))
-  } else if (isBook && state.person) {
-    const books = state.other
-      ? new Set(
-          db.rows
-            .filter((r) => r.cast.includes(state.person) && r.cast.includes(state.other))
-            .map((r) => r.book),
-        )
-      : db.people[state.person].related
-    options = options.filter((b) => books.has(b.id))
-  } else if (!isBook && state.book != null)
-    options = options.filter((p) => db.books[state.book].related.has(p.id))
+  if (page === 'conversations' && (state.split || state.book != null || state.person)) {
+    // Limit choices to people or books that occur under the other active selections.
+    const filters = { split: state.split, book: state.book, person: state.person, other: state.other }
+    filters[field] = null
+    if (field === 'person') filters.other = null
+    const available = new Set()
+    for (const row of selectRows(db, filters)) {
+      if (isBook) available.add(row.book)
+      else for (const id of row.cast) if (id !== filters.person) available.add(id)
+    }
+    options = options.filter((o) => available.has(o.id))
+  }
 
   const dialog = document.createElement('dialog')
   dialog.innerHTML = `<div class="dialoghead"><h2>${title}</h2>${btn('dismiss', 'close', 'Close picker')}</div>
@@ -281,9 +324,10 @@ function openPicker(field) {
     target.scrollTop = 0
   }
   function choose(id) {
+    dialog.close()
+    if (onSelect) return onSelect(id)
     state[field] = id
     if (field === 'person') state.other = null
-    dialog.close()
     if (state.sort === 'featured') {
       state.sort = 'book'
       $('#order').value = 'book'
@@ -374,6 +418,7 @@ async function readScene(explicit = false, push = false) {
     ${chapter ? `<h4>${esc(chapter)}</h4>` : ''}<p>${esc(scenario || 'No scenario provided.')}</p></details>
     <div id="transcript"></div>
     <div class="end"><a href="https://huggingface.co/datasets/Neph0s/CoSER/blob/${db.revision}/full/${encodeURIComponent(book.name)}.json" target="_blank" rel="noopener">Source file ${I('external', 15)}</a>
+    ${row.split ? `<a href="#splits?book=${row.book}" class="split-tag">${groups[row.split]}</a>` : ''}
     <span>Plot ${row.plot + 1} · Scene ${row.scene + 1}</span></div>`
   function transcript() {
     $('#transcript').innerHTML =
@@ -481,6 +526,7 @@ function statistics() {
     ['Mean turns per conversation', (db.turns / n).toFixed(2)],
   ]
   app.innerHTML = `<div class="tiles">${tiles.map(([label, value]) => `<div class="pane"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
+    <a class="all split-more" href="#splits">Compare train and test splits ${I('next', 16)}</a>
     <div class="statbar"><h2>Rankings</h2><div class="segment">${['count', 'turns'].map((s) => `<button data-stat="${s}" aria-pressed="${statsSort === s}">${s === 'count' ? 'Conversations' : 'Turns'}</button>`).join('')}</div></div>
     <div class="charts">
     ${[
@@ -616,6 +662,13 @@ $('#nav').innerHTML = Object.entries(nav)
 $$('[data-icon]').forEach((x) => (x.innerHTML = I(x.dataset.icon, x.dataset.icon === 'github' ? 21 : 16)))
 try {
   db = prepare(...(await Promise.all([unpack('index'), unpack('topics')])))
+  try {
+    const response = await fetch('./data/splits.json')
+    if (!response.ok) throw new Error('Could not load split metadata')
+    assignSplits(db, await response.json())
+  } catch (error) {
+    console.warn('Split comparison unavailable', error)
+  }
   personList = rank(db.people.slice(1))
   bookList = rank(db.books, 'name')
   $('#summary').innerHTML = [
