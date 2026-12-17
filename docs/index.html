@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fcfbf7" />
+    <title>CoSER · Conversation Explorer</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="preload" href="fonts/dmsans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/sourceserif4.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="landscape.js"></script>
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap bar">
+        <a class="brand" href="#conversations"><img src="mark.svg" width="38" height="38" alt="" />CoSER</a>
+        <nav id="nav" aria-label="Main"></nav>
+        <div class="outlinks">
+          <a href="https://huggingface.co/datasets/Neph0s/CoSER" target="_blank" rel="noopener"
+            >Dataset <span data-icon="external"></span
+          ></a>
+          <a
+            href="https://github.com/aflah02/CoSERViewer"
+            target="_blank"
+            rel="noopener"
+            aria-label="GitHub repository"
+            data-icon="github"
+          ></a>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="banner">
+        <canvas id="art" width="2160" height="396" aria-hidden="true"></canvas>
+        <div>
+          <h1 id="heading">Conversation Explorer</h1>
+          <div id="summary" class="summary">Loading the collection…</div>
+        </div>
+      </section>
+      <div id="app" aria-busy="true"><div class="loading"></div></div>
+      <noscript>Enable JavaScript to explore CoSER.</noscript>
+    </main>
+    <footer class="wrap">
+      <span>CoSER <span class="dot">·</span> Wang et al. (2025)</span>
+      <a href="https://arxiv.org/abs/2502.09082" target="_blank" rel="noopener"
+        >Research paper <span data-icon="external"></span
+      ></a>
+    </footer>
+    <div id="status" role="status"></div>
+  </body>
+</html>
